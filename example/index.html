@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>japp</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: Georgia, serif; background: #fafaf8; color: #222; max-width: 540px; margin: 0 auto; padding: 2rem 1rem; }
+    h1 { font-size: 1.4rem; margin-bottom: 1.5rem; }
+    #status { font-size: 0.85rem; color: #666; margin-bottom: 1.5rem; }
+    label { display: block; font-size: 0.85rem; color: #666; margin-bottom: 0.3rem; }
+    input, textarea { width: 100%; font-family: inherit; font-size: 0.95rem; padding: 0.5rem; border: 1px solid #ccc; border-radius: 4px; margin-bottom: 1rem; }
+    textarea { height: 5rem; resize: vertical; }
+    button { font-family: inherit; font-size: 0.95rem; padding: 0.5rem 1.2rem; border: 1px solid #222; background: #222; color: #fafaf8; border-radius: 4px; cursor: pointer; }
+    button:hover { background: #444; }
+    button:disabled { opacity: 0.4; cursor: default; }
+    #result { margin-top: 1.5rem; padding: 1rem; background: #fff; border: 1px solid #e0e0e0; border-radius: 4px; font-size: 0.9rem; white-space: pre-wrap; word-break: break-all; display: none; }
+    .error { color: #c00; }
+    .ok { color: #060; }
+  </style>
+</head>
+<body>
+  <h1>japp</h1>
+  <p id="status">Loading login…</p>
+
+  <form id="form" style="display:none">
+    <label for="pod">Pod URL</label>
+    <input id="pod" type="url" placeholder="https://you.nosdav.com" required>
+
+    <label for="filename">Filename</label>
+    <input id="filename" type="text" value="hello.jsonld" required>
+
+    <label for="name">Article name</label>
+    <input id="name" type="text" placeholder="Hello World" required>
+
+    <label for="body">Body</label>
+    <textarea id="body" placeholder="Write something…"></textarea>
+
+    <button type="submit" id="save">PUT</button>
+    <button type="button" id="read" style="margin-left:0.5rem">GET</button>
+  </form>
+
+  <div id="result"></div>
+
+  <script src="https://unpkg.com/nip07"></script>
+  <script type="module">
+    import { authFetch } from 'https://esm.sh/nip98'
+
+    const form = document.getElementById('form')
+    const status = document.getElementById('status')
+    const result = document.getElementById('result')
+
+    function getUrl () {
+      const pod = document.getElementById('pod').value.replace(/\/$/, '')
+      const file = document.getElementById('filename').value
+      return `${pod}/${file}`
+    }
+
+    function show (text, ok) {
+      result.style.display = 'block'
+      result.className = ok ? 'ok' : 'error'
+      result.textContent = text
+    }
+
+    // Wait for nip07 login
+    document.addEventListener('nlAuth', (e) => {
+      if (e.detail.type === 'login') {
+        const pk = e.detail.pubkey || 'unknown'
+        status.textContent = `Logged in: ${pk.slice(0, 8)}…${pk.slice(-4)}`
+        form.style.display = 'block'
+      }
+      if (e.detail.type === 'logout') {
+        status.textContent = 'Logged out'
+        form.style.display = 'none'
+      }
+    })
+
+    // Check if already logged in
+    if (window.nostr) {
+      try {
+        const pk = await window.nostr.getPublicKey()
+        status.textContent = `Logged in: ${pk.slice(0, 8)}…${pk.slice(-4)}`
+        form.style.display = 'block'
+      } catch {}
+    } else {
+      status.textContent = 'Click Login above to start'
+    }
+
+    // PUT JSON-LD
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      const url = getUrl()
+      const data = {
+        '@context': 'https://schema.org',
+        '@type': 'Article',
+        name: document.getElementById('name').value,
+        text: document.getElementById('body').value,
+        dateCreated: new Date().toISOString()
+      }
+
+      try {
+        const res = await authFetch(url, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/ld+json' },
+          body: JSON.stringify(data, null, 2)
+        })
+        if (res.ok) {
+          show(`PUT ${res.status} → ${url}\n\n${JSON.stringify(data, null, 2)}`, true)
+        } else {
+          show(`PUT ${res.status} ${res.statusText}`, false)
+        }
+      } catch (err) {
+        show(`Error: ${err.message}`, false)
+      }
+    })
+
+    // GET JSON-LD
+    document.getElementById('read').addEventListener('click', async () => {
+      const url = getUrl()
+      try {
+        const res = await authFetch(url)
+        if (res.ok) {
+          const text = await res.text()
+          show(`GET ${res.status} ← ${url}\n\n${text}`, true)
+        } else {
+          show(`GET ${res.status} ${res.statusText}`, false)
+        }
+      } catch (err) {
+        show(`Error: ${err.message}`, false)
+      }
+    })
+  </script>
+</body>
+</html>
